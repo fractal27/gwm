@@ -207,6 +207,7 @@ static void showhide(Client *c);
 static void spawn(const Arg *arg);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
+static void quadlayout(Monitor *m);
 static void tile(Monitor *m);
 static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
@@ -1682,6 +1683,37 @@ tagmon(const Arg *arg)
 		return;
 	sendmon(selmon->sel, dirtomon(arg->i));
 }
+
+void
+quadlayout(Monitor *m) {
+       unsigned int n, i;
+       int mx = m->wx, my = m->wy, mw = m->ww, mh = m->wh;
+       Client *c;
+
+       for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next))
+              n++;
+
+       if (n == 0)
+              return;
+
+       int bigw = mw * 0.6;
+       int bigh = mh * 0.6;
+       int smallw = mw * 0.4;
+       int smallh = mh * 0.4;
+
+       int i_focus = 0;
+       for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
+              if (i == i_focus) {
+                     resize(c, mx, my, bigw - 2 * c->bw, bigh - 2 * c->bw, 0);
+              } else {
+                     int x = mx + bigw;
+                     int y = my + (i - 1) * (smallh / (n - 1));
+                     resize(c, x, y, smallw - 2 * c->bw, smallh - 2 * c->bw, 0);
+              }
+       }
+}
+
+
 
 void
 tile(Monitor *m)
