@@ -180,7 +180,6 @@ static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
 static void mappingnotify(XEvent *e);
 static void maprequest(XEvent *e);
-static void monocle(Monitor *m);
 static void motionnotify(XEvent *e);
 static void movemouse(const Arg *arg);
 static Client *nexttiled(Client *c);
@@ -208,8 +207,6 @@ static void spawn(const Arg *arg);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
 static void quadlayout(Monitor *m);
-static void tile(Monitor *m);
-static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
@@ -226,6 +223,8 @@ static void updatestatus(void);
 static void updatetitle(Client *c);
 static void updatewindowtype(Client *c);
 static void updatewmhints(Client *c);
+void focusnext(const Arg *arg);
+void focusprev(const Arg *arg);
 static void view(const Arg *arg);
 static Client *wintoclient(Window w);
 static Monitor *wintomon(Window w);
@@ -1110,20 +1109,6 @@ maprequest(XEvent *e)
 		manage(ev->window, &wa);
 }
 
-void
-monocle(Monitor *m)
-{
-	unsigned int n = 0;
-	Client *c;
-
-	for (c = m->clients; c; c = c->next)
-		if (ISVISIBLE(c))
-			n++;
-	if (n > 0) /* override layout symbol */
-		snprintf(m->ltsymbol, sizeof m->ltsymbol, "[%d]", n);
-	for (c = nexttiled(m->clients); c; c = nexttiled(c->next))
-		resize(c, m->wx, m->wy, m->ww - 2 * c->bw, m->wh - 2 * c->bw, 0);
-}
 
 void
 motionnotify(XEvent *e)
@@ -1686,71 +1671,44 @@ tagmon(const Arg *arg)
 
 void
 quadlayout(Monitor *m) {
-       unsigned int n, i;
-       int mx = m->wx, my = m->wy, mw = m->ww, mh = m->wh;
        Client *c;
+       int i = 0, n = 0;
+       int mw = m->ww;
+       int mh = m->wh;
 
-       for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next))
+       // Count tiled clients
+       for (c = nexttiled(m->clients); c; c = nexttiled(c->next))
               n++;
+       if (n == 0) return;
 
-       if (n == 0)
-              return;
+       int center_w = mw * 0.6;
+       int side_w   = mw * 0.25;
+       int h        = mh * 0.8;
+       int y        = (mh - h) / 2;
 
-       int bigw = mw * 0.6;
-       int bigh = mh * 0.6;
-       int smallw = mw * 0.4;
-       int smallh = mh * 0.4;
+       // Find index of focused window
+       int focused_i = 0;
+       for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
+              if (c == m->sel)
+                     focused_i = i;
 
-       int i_focus = 0;
+       // Reposition all clients
        for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
-              if (i == i_focus) {
-                     resize(c, mx, my, bigw - 2 * c->bw, bigh - 2 * c->bw, 0);
+              int x;
+              if (i == focused_i) {
+                     x = (mw - center_w) / 2;
+                     resize(c, x, y, center_w - 2 * c->bw, h - 2 * c->bw, True);
               } else {
-                     int x = mx + bigw;
-                     int y = my + (i - 1) * (smallh / (n - 1));
-                     resize(c, x, y, smallw - 2 * c->bw, smallh - 2 * c->bw, 0);
+                     int offset = (i - focused_i) * side_w;
+                     x = (mw - side_w) / 2 + offset;
+                     resize(c, x, y + 50, side_w - 2 * c->bw, h - 100 - 2 * c->bw, True);
               }
        }
 }
 
 
 
-void
-tile(Monitor *m)
-{
-	unsigned int i, n, h, mw, my, ty;
-	Client *c;
 
-	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
-	if (n == 0)
-		return;
-
-	if (n > m->nmaster)
-		mw = m->nmaster ? m->ww * m->mfact : 0;
-	else
-		mw = m->ww;
-	for (i = my = ty = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
-		if (i < m->nmaster) {
-			h = (m->wh - my) / (MIN(n, m->nmaster) - i);
-			resize(c, m->wx, m->wy + my, mw - (2*c->bw), h - (2*c->bw), 0);
-			if (my + HEIGHT(c) < m->wh)
-				my += HEIGHT(c);
-		} else {
-			h = (m->wh - ty) / (n - i);
-			resize(c, m->wx + mw, m->wy + ty, m->ww - mw - (2*c->bw), h - (2*c->bw), 0);
-			if (ty + HEIGHT(c) < m->wh)
-				ty += HEIGHT(c);
-		}
-}
-
-void
-togglebar(const Arg *arg)
-{
-	selmon->showbar = !selmon->showbar;
-	updatebarpos(selmon);
-	XMoveResizeWindow(dpy, selmon->barwin, selmon->wx, selmon->by, selmon->ww, bh);
-	arrange(selmon);
-}
 
 void
 togglefloating(const Arg *arg)
@@ -2080,6 +2038,28 @@ updatewmhints(Client *c)
 		XFree(wmh);
 	}
 }
+
+
+
+void focusnext(const Arg *arg) {
+           Client *c = selmon->sel->next;
+               if (!c) c = selmon->clients; // wrap around
+               focus(c);
+               arrange(selmon);
+}
+
+void focusprev(const Arg *arg) {
+       Client *p = NULL, *c;
+       for (c = selmon->clients; c && c != selmon->sel; c = c->next)
+              p = c;
+       if (!p) {
+              for (c = selmon->clients; c && c->next; c = c->next);
+              p = c;
+       }
+       focus(p);
+       arrange(selmon);
+}
+
 
 void
 view(const Arg *arg)
