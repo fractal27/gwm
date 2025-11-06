@@ -40,7 +40,7 @@
 #include <X11/extensions/Xinerama.h>
 #endif /* XINERAMA */
 #include <X11/Xft/Xft.h>
-
+#include <math.h>
 #include "drw.h"
 #include "util.h"
 
@@ -1250,8 +1250,44 @@ recttomon(int x, int y, int w, int h)
 void
 resize(Client *c, int x, int y, int w, int h, int interact)
 {
-	if (applysizehints(c, &x, &y, &w, &h, interact))
-		resizeclient(c, x, y, w, h);
+       // How many frames the animation lasts
+       int steps = 15; // more = smoother, slower
+       int delay = 120; // microseconds between frames 
+       // If window is new or unmapped, skip animation
+       if (!c->win || !c->mon || c->isfloating) {
+              XMoveResizeWindow(dpy, c->win, x, y, w, h);
+              return;
+       }
+
+       // Starting geometry
+       int sx = c->x;
+       int sy = c->y;
+       int sw = c->w;
+       int sh = c->h;
+
+       // Deltas
+       double dx = x - sx;
+       double dy = y - sy;
+       double dw = w - sw;
+       double dh = h - sh;
+
+       // Smooth interpolation using ease-in-out (cosine curve)
+       for (int i = 1; i <= steps; i++) {
+              double t = (double)i / steps;
+              double ease = (1 - cos(t * M_PI)) / 2.0; // smooth in/out
+
+              int nx = sx + dx * ease;
+              int ny = sy + dy * ease;
+              int nw = sw + dw * ease;
+              int nh = sh + dh * ease;
+
+              XMoveResizeWindow(dpy, c->win, nx, ny, nw, nh);
+              XSync(dpy, False);
+              usleep(delay);
+       }
+
+       // Snap to final position
+       XMoveResizeWindow(dpy, c->win, x, y, w, h);
 }
 
 void
